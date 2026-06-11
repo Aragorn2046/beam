@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Beam">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0a0a0f">
+<link rel="manifest" href="/static/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<link rel="icon" href="/static/icon-192.png">
+<title>beam</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: #0a0a0f; color: #e8e6e3; min-height: 100vh;
+    padding: max(env(safe-area-inset-top), 16px) 16px 40px;
+    max-width: 640px; margin: 0 auto;
+  }
+  h1 { font-size: 1.3rem; letter-spacing: .12em; color: #d4af37; margin: 12px 0 2px; }
+  h1 small { color: #555; letter-spacing: 0; font-weight: 400; font-size: .75rem; }
+  p.sub { color: #888; font-size: .8rem; margin-bottom: 18px; }
+  label { display: block; font-size: .7rem; text-transform: uppercase; letter-spacing: .1em; color: #999; margin: 14px 0 4px; }
+  textarea, input {
+    width: 100%; background: #14141c; color: #e8e6e3; border: 1px solid #2a2a36;
+    border-radius: 10px; padding: 12px; font-size: 1rem; font-family: inherit;
+  }
+  textarea { min-height: 110px; resize: vertical; }
+  textarea:focus, input:focus { outline: none; border-color: #d4af37; }
+  button.primary {
+    width: 100%; margin-top: 16px; padding: 14px; border: none; border-radius: 12px;
+    background: #d4af37; color: #0a0a0f; font-size: 1.05rem; font-weight: 700; cursor: pointer;
+  }
+  button.primary:disabled { opacity: .5; }
+  #msg { margin-top: 12px; font-size: .9rem; min-height: 1.2em; }
+  #msg.ok { color: #7dd87d; } #msg.err { color: #e07070; }
+  h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .12em; color: #999; margin: 28px 0 8px; }
+  .sess { background: #14141c; border: 1px solid #2a2a36; border-radius: 10px; padding: 10px 12px; margin-bottom: 8px;
+          display: flex; align-items: center; gap: 10px; }
+  .sess .info { flex: 1; min-width: 0; }
+  .sess .name { font-weight: 600; }
+  .sess .tail { color: #777; font-size: .72rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .sess button { background: #2a1518; color: #e07070; border: 1px solid #4a2228; border-radius: 8px; padding: 6px 10px; font-size: .75rem; cursor: pointer; }
+  .empty { color: #555; font-size: .85rem; }
+  .seg { display: flex; gap: 8px; flex-wrap: wrap; }
+  .seg button { flex: 1; min-width: 90px; padding: 10px; border-radius: 10px; border: 1px solid #2a2a36;
+                background: #14141c; color: #999; font-size: .95rem; cursor: pointer; }
+  .seg button.on { border-color: #d4af37; color: #d4af37; font-weight: 700; }
+  .badge { font-size: .65rem; padding: 1px 6px; border-radius: 6px; border: 1px solid #2a3a4a;
+           color: #7aa7d4; margin-left: 6px; vertical-align: middle; }
+  #processall { display: none; width: 100%; margin-top: 10px; padding: 12px; border: 1px solid #3a4a2a;
+                border-radius: 12px; background: #141c14; color: #9dd87d; font-size: .95rem;
+                font-weight: 600; cursor: pointer; }
+  #processall:disabled { opacity: .5; }
+  #install { display: none; width: 100%; margin-top: 10px; padding: 12px; border: 1px dashed #d4af37;
+             border-radius: 12px; background: transparent; color: #d4af37; font-size: .9rem; cursor: pointer; }
+  #machinerow { display: none; }
+</style>
+</head>
+<body>
+  <h1>BEAM <small>· remote sessions</small></h1>
+  <p class="sub">Spawn a Claude Code session → open the Claude app → continue under Remote&nbsp;Control.</p>
+
+  <div id="machinerow">
+    <label>Machine</label>
+    <div class="seg" id="machines"></div>
+  </div>
+
+  <label for="prompt">First prompt (optional)</label>
+  <textarea id="prompt" placeholder="What should the session start working on?"></textarea>
+
+  <label for="name">Session name (optional)</label>
+  <input id="name" placeholder="auto-named from the prompt" autocapitalize="none" autocorrect="off">
+
+  <label for="cwd">Directory</label>
+  <input id="cwd" value="" autocapitalize="none" autocorrect="off">
+
+  <button class="primary" id="spawn">Beam up a session</button>
+  <button id="processall">⚡ Process all</button>
+  <button id="install">⤓ Install Beam to home screen</button>
+  <div id="msg"></div>
+
+  <h2>Active sessions</h2>
+  <div id="sessions"><span class="empty">loading…</span></div>
+
+<script>
+const $ = id => document.getElementById(id);
+
+async function api(path, body) {
+  const r = await fetch(path, body ? {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body)
+  } : undefined);
+  return { status: r.status, data: await r.json().catch(() => ({})) };
+}
+
+let machine = 'local';
+let machineCwds = {};
+
+async function loadConfig() {
+  const { data } = await api('/api/config');
+  machineCwds = data.machine_cwds || {};
+  const ms = data.machines || ['local'];
+  $('cwd').value = machineCwds['local'] || '~';
+  if (ms.length > 1) {
+    $('machinerow').style.display = 'block';
+    const box = $('machines');
+    box.innerHTML = '';
+    for (const m of ms) {
+      const b = document.createElement('button');
+      b.textContent = m;
+      b.classList.toggle('on', m === machine);
+      b.onclick = () => {
+        machine = m;
+        box.querySelectorAll('button').forEach(x =>
+          x.classList.toggle('on', x === b));
+        $('cwd').value = machineCwds[m] || '';
+      };
+      box.append(b);
+    }
+  }
+  if (data.process_all) $('processall').style.display = 'block';
+}
+
+function fmtAge(created) {
+  if (!created) return '';
+  const m = Math.floor((Date.now()/1000 - created) / 60);
+  return m < 60 ? `${m}m` : `${Math.floor(m/60)}h${m%60}m`;
+}
+
+async function refresh() {
+  const { data } = await api('/api/sessions');
+  const box = $('sessions');
+  const list = data.sessions || [];
+  if (!list.length) { box.innerHTML = '<span class="empty">none running</span>'; return; }
+  box.innerHTML = '';
+  for (const s of list) {
+    const div = document.createElement('div');
+    div.className = 'sess';
+    const info = document.createElement('div'); info.className = 'info';
+    const nm = document.createElement('div'); nm.className = 'name';
+    nm.textContent = `${s.name}  ·  ${fmtAge(s.created)}`;
+    if (s.machine && s.machine !== 'local') {
+      const bd = document.createElement('span'); bd.className = 'badge';
+      bd.textContent = s.machine; nm.append(bd);
+    }
+    const tl = document.createElement('div'); tl.className = 'tail';
+    tl.textContent = s.tail || '';
+    info.append(nm, tl);
+    const kill = document.createElement('button');
+    kill.textContent = 'kill';
+    kill.onclick = async () => {
+      if (!confirm(`Kill session "${s.name}" on ${s.machine || 'local'}?`)) return;
+      await api('/api/kill', { name: s.name, machine: s.machine || 'local' });
+      refresh();
+    };
+    div.append(info, kill);
+    box.append(div);
+  }
+}
+
+$('spawn').onclick = async () => {
+  const btn = $('spawn'), msg = $('msg');
+  btn.disabled = true; msg.className = ''; msg.textContent = 'spawning…';
+  const { status, data } = await api('/api/spawn', {
+    prompt: $('prompt').value, name: $('name').value.trim().toLowerCase(),
+    cwd: $('cwd').value.trim(), machine
+  });
+  btn.disabled = false;
+  if (status === 200) {
+    msg.className = 'ok';
+    msg.textContent = `✓ ${data.session} spawned on ${data.machine || 'local'} — open the Claude app, it appears under Remote Control.`;
+    $('prompt').value = ''; $('name').value = '';
+    setTimeout(refresh, 4000);
+  } else {
+    msg.className = 'err';
+    msg.textContent = data.error || `error ${status}`;
+  }
+};
+
+$('processall').onclick = async () => {
+  if (!confirm('Spawn the configured process-all session?')) return;
+  const btn = $('processall'), msg = $('msg');
+  btn.disabled = true; msg.className = ''; msg.textContent = 'spawning…';
+  const { status, data } = await api('/api/spawn', { process_all: true });
+  btn.disabled = false;
+  if (status === 200) {
+    msg.className = 'ok';
+    msg.textContent = '✓ process-all running — steer it under Remote Control.';
+    setTimeout(refresh, 4000);
+  } else if (status === 409) {
+    msg.className = 'err';
+    msg.textContent = 'A process-all session is already running.';
+  } else {
+    msg.className = 'err';
+    msg.textContent = data.error || `error ${status}`;
+  }
+};
+
+loadConfig();
+refresh();
+setInterval(refresh, 20000);
+
+// PWA: register service worker + custom install prompt (Android/Chrome).
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/static/sw.js').catch(() => {});
+}
+let deferredPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  deferredPrompt = e;
+  $('install').style.display = 'block';
+});
+$('install').onclick = async () => {
+  if (!deferredPrompt) return;
+  deferredPrompt.prompt();
+  await deferredPrompt.userChoice;
+  deferredPrompt = null;
+  $('install').style.display = 'none';
+};
+window.addEventListener('appinstalled', () => { $('install').style.display = 'none'; });
+</script>
+</body>
+</html>

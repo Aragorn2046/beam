@@ -1,0 +1,12 @@
+[Unit]
+Description=beam - phone-spawned Claude Code sessions
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/python3 %h/beam/server.py
+Environment=BEAM_ALLOWED_ROOTS=%h/workspace:%h/projects
+# Environment=BEAM_TOKEN=change-me
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

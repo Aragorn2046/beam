@@ -1,0 +1,8 @@
+{
+  "desktop": {
+    "ssh_host": "desktop",
+    "allowed_cwds": ["/home/you/workspace", "/home/you/projects"],
+    "default_cwd": "/home/you/workspace",
+    "claude_glob": "$HOME/.local/share/fnm/node-versions/*/installation/bin/claude"
+  }
+}

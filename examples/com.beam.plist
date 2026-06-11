@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.beam</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/python3</string>
+    <string>/Users/YOU/beam/server.py</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>BEAM_ALLOWED_ROOTS</key><string>/Users/YOU/workspace:/Users/YOU/projects</string>
+    <!-- <key>BEAM_TOKEN</key><string>change-me</string> -->
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>/tmp/beam.log</string>
+  <key>StandardErrorPath</key><string>/tmp/beam.log</string>
+</dict>
+</plist>
